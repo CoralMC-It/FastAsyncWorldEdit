@@ -28,6 +28,8 @@ import org.bukkit.event.block.BlockPhysicsEvent;
 import org.enginehub.linbus.tree.LinCompoundTag;
 
 import javax.annotation.Nullable;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -67,7 +69,36 @@ public class PaperweightFaweWorldNativeAccess implements WorldNativeAccess<Level
         this.level = level;
         // Use the actual tick as minecraft-defined so we don't try to force blocks into the world when the server's already lagging.
         //  - With the caveat that we don't want to have too many cached changed (1024) so we'd flush those at 1024 anyway.
-        this.lastTick = new AtomicInteger(MinecraftServer.currentTick);
+        this.lastTick = new AtomicInteger(serverTick());
+    }
+
+    /**
+     * Getter for {@code MinecraftServer.currentTick}, or {@code null} where the server dropped the field (Canvas 26.2 build 962).
+     */
+    @Nullable
+    private static final MethodHandle CURRENT_TICK = findCurrentTick();
+
+    @Nullable
+    private static MethodHandle findCurrentTick() {
+        try {
+            return MethodHandles.publicLookup().findStaticGetter(MinecraftServer.class, "currentTick", int.class);
+        } catch (ReflectiveOperationException exception) {
+            return null;
+        }
+    }
+
+    /**
+     * {@return the server tick if exposed, otherwise a 50 ms wall-clock tick}. Only compared to detect a new tick.
+     */
+    private static int serverTick() {
+        if (CURRENT_TICK != null) {
+            try {
+                return (int) CURRENT_TICK.invokeExact();
+            } catch (Throwable ignored) {
+                // fall through to wall clock
+            }
+        }
+        return (int) (System.nanoTime() / 50_000_000L);
     }
 
     private Level getLevel() {
@@ -103,7 +134,7 @@ public class PaperweightFaweWorldNativeAccess implements WorldNativeAccess<Level
             LevelChunk levelChunk, BlockPos blockPos,
             net.minecraft.world.level.block.state.BlockState blockState
     ) {
-        int currentTick = MinecraftServer.currentTick;
+        int currentTick = serverTick();
         if (PaperweightPlatformAdapter.isTickThreadFor(levelChunk)) {
             return levelChunk.setBlockState(blockPos, blockState,
                     this.sideEffectSet.shouldApply(SideEffect.UPDATE) ? 0 : 512
