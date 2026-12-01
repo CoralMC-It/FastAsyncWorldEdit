@@ -195,14 +195,17 @@ public class PaperweightGetBlocks extends AbstractBukkitGetBlocks<ServerLevel, L
 
     @Override
     public FaweCompoundTag tile(final int x, final int y, final int z) {
-        BlockEntity blockEntity = getChunk().getBlockEntity(new BlockPos((x & 15) + (
-                chunkX << 4), y, (z & 15) + (
-                chunkZ << 4)));
+        // Read the block-entity map directly: LevelChunk#getBlockEntity checks the owning region's captured block
+        // entities, and on Folia/Canvas getCurrentWorldData() is null outside a region thread (FAWE's async workers).
+        LevelChunk chunk = getChunk();
+        if (chunk == null) {
+            return null;
+        }
+        BlockEntity blockEntity = chunk.getBlockEntities().get(new BlockPos((x & 15) + (chunkX << 4), y, (z & 15) + (chunkZ << 4)));
         if (blockEntity == null) {
             return null;
         }
         return NMS_TO_TILE.apply(blockEntity);
-
     }
 
     @Override
